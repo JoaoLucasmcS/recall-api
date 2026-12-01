@@ -50,6 +50,8 @@ async def get_llm_client(request: Request) -> LLMClient:
     )
 
 
-def get_assistente_service(client: Annotated[LLMClient, Depends(get_llm_client)]) -> AssistenteService:
-
-    return AssistenteService(client)
+def get_assistente_service(
+    client: Annotated[LLMClient, Depends(get_llm_client)],
+    campeoes: Annotated[CampeoesService, Depends(get_campeoes_service)],
+) -> AssistenteService:
+    return AssistenteService(client, campeoes)
