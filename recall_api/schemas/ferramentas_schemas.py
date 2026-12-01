@@ -40,7 +40,7 @@ class CampeaoParaAssistente(BaseModel):
             titulo=campeao.title,
             classes=campeao.tags,
             recurso=campeao.partype,
-            atributos_de_0_a_10=campeao.info,
+            atributos_de_0_a_10=campeao.info.model_dump(),
             historia_resumida=campeao.blurb,
             passiva=f'{campeao.passive.name}: {_limpar_html(campeao.passive.description)}',
             habilidades=[

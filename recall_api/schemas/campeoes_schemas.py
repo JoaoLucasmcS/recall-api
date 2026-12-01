@@ -22,16 +22,23 @@ class Skin(BaseModel):
     splash_url: str
 
 
+class Info(BaseModel):
+    attack: int
+    defense: int
+    magic: int
+    difficulty: int
+
+
 class CampeaoResumo(BaseModel):
     id: str
     name: str
     title: str
     tags: list[str]
+    info: Info
     imagem_url: str
 
 
 class CampeaoDetalhe(CampeaoResumo):
-    info: dict
     lore: str
     blurb: str
     allytips: list[str]
