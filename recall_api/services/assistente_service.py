@@ -26,4 +26,6 @@ class AssistenteService:
             *historico,
         ]
 
-        return await self._llm.conversar(conversa)
+        mensagem = await self._llm.conversar(conversa)
+
+        return mensagem['content']

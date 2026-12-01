@@ -10,17 +10,19 @@ class LLMClient:
         self.api_key = api_key
         self.http_client = http_client
 
-    async def conversar(self, mensagens: list[dict]) -> str:
+    async def conversar(self, mensagens: list[dict], ferramentas: list[dict] | None = None) -> dict:
 
         url_conversa = f'{self.url_base}/chat/completions'
+
+        corpo = {'model': self.modelo, 'messages': mensagens}
+
+        if ferramentas:
+            corpo['tools'] = ferramentas
 
         try:
             resposta = await self.http_client.post(
                 url_conversa,
-                json={
-                    'model': self.modelo,
-                    'messages': mensagens,
-                },
+                json=corpo,
                 headers={'Authorization': f'Bearer {self.api_key}'},
             )
 
@@ -30,4 +32,4 @@ class LLMClient:
         if not resposta.is_success:
             raise LLMIndisponivelError('LLM respondeu com erro')
 
-        return resposta.json()['choices'][0]['message']['content']
+        return resposta.json()['choices'][0]['message']
