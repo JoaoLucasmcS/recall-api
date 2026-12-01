@@ -1,5 +1,6 @@
 from recall_api.clients.data_dragon import DataDragonClient
 from recall_api.core.cache import CacheCampeoes
+from recall_api.core.exceptions import CampeaoNaoEncontradoError
 from recall_api.schemas.campeoes_schemas import CampeaoDetalhe, CampeaoResumo
 
 
@@ -82,3 +83,19 @@ class CampeoesService:
         }
 
         return CampeaoDetalhe.model_validate(campeao_completo)
+
+    @staticmethod
+    def _normalizar(texto: str) -> str:
+        return texto.lower().replace(' ', '').replace("'", '')
+
+    async def buscar_por_nome(self, nome: str) -> CampeaoDetalhe:
+
+        campeoes = await self.listar_campeoes_resumo()
+
+        nome_procurado = self._normalizar(nome)
+
+        for campeao in campeoes:
+            if nome_procurado in {self._normalizar(campeao.name), self._normalizar(campeao.id)}:
+                return await self.buscar_campeao_detalhado(campeao.id)
+
+        raise CampeaoNaoEncontradoError(f'Campeão {nome} não encontrado')
