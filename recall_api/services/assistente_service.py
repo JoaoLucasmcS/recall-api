@@ -1,9 +1,16 @@
+import json
+
 from pydantic import ValidationError
 
 from recall_api.clients.llm import LLMClient
 from recall_api.core.exceptions import CampeaoNaoEncontradoError
 from recall_api.schemas.assistente_schemas import Mensagem
-from recall_api.schemas.ferramentas_schemas import ArgsBuscarCampeao, CampeaoParaAssistente
+from recall_api.schemas.ferramentas_schemas import (
+    ArgsBuscarCampeao,
+    ArgsFiltrarCampeoes,
+    CampeaoFiltrado,
+    CampeaoParaAssistente,
+)
 from recall_api.services.campeoes_service import CampeoesService
 
 PROMPT_SISTEMA = (
@@ -30,6 +37,18 @@ FERRAMENTAS = [
             'parameters': ArgsBuscarCampeao.model_json_schema(),
         },
     },
+    {
+        'type': 'function',
+        'function': {
+            'name': 'filtrar_campeoes',
+            'description': (
+                'Lista campeões do League of Legends filtrando por classe e/ou dificuldade máxima, '
+                'do mais fácil para o mais difícil. Use quando o usuário não citar um campeão '
+                'específico, como em "quais magos são fáceis?".'
+            ),
+            'parameters': ArgsFiltrarCampeoes.model_json_schema(),
+        },
+    },
 ]
 
 
@@ -39,23 +58,34 @@ class AssistenteService:
         self._campeoes = campeoes
 
     async def _executar_ferramenta(self, nome: str, argumentos: str) -> str:
+        try:
+            match nome:
+                case 'buscar_campeao':
+                    return await self._buscar_campeao(ArgsBuscarCampeao.model_validate_json(argumentos))
+                case 'filtrar_campeoes':
+                    return await self._filtrar_campeoes(ArgsFiltrarCampeoes.model_validate_json(argumentos))
+                case _:
+                    return '{"erro": "ferramenta inexistente"}'
+        except ValidationError:
+            return '{"erro": "argumentos inválidos"}'
 
-        match nome:
-            case 'buscar_campeao':
-                try:
-                    args = ArgsBuscarCampeao.model_validate_json(argumentos)
-                    campeao = await self._campeoes.buscar_por_nome(args.nome)
+    async def _buscar_campeao(self, args: ArgsBuscarCampeao) -> str:
+        try:
+            campeao = await self._campeoes.buscar_por_nome(args.nome)
+        except CampeaoNaoEncontradoError:
+            return '{"erro": "campeão não encontrado no Recall"}'
 
-                except ValidationError:
-                    return '{"erro": "argumentos inválidos"}'
+        return CampeaoParaAssistente.de_campeao(campeao).model_dump_json()
 
-                except CampeaoNaoEncontradoError:
-                    return '{"erro": "campeão não encontrado no Recall"}'
+    async def _filtrar_campeoes(self, args: ArgsFiltrarCampeoes) -> str:
+        campeoes = await self._campeoes.filtrar_campeoes(args.classe, args.dificuldade_maxima)
+        if not campeoes:
+            return '{"erro": "nenhum campeão encontrado com esses filtros"}'
 
-                return CampeaoParaAssistente.de_campeao(campeao).model_dump_json()
-
-            case _:
-                return '{"erro": "ferramenta inexistente"}'
+        return json.dumps(
+            [CampeaoFiltrado.de_resumo(campeao).model_dump() for campeao in campeoes],
+            ensure_ascii=False,
+        )
 
     async def responder(self, mensagens: list[Mensagem]) -> str:
 

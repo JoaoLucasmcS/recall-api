@@ -1,8 +1,9 @@
 import re
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from recall_api.schemas.campeoes_schemas import CampeaoDetalhe
+from recall_api.schemas.campeoes_schemas import CampeaoDetalhe, CampeaoResumo
 
 
 def _limpar_html(texto: str) -> str:
@@ -56,3 +57,26 @@ class CampeaoParaAssistente(BaseModel):
             dicas_jogando_com=campeao.allytips,
             dicas_jogando_contra=campeao.enemytips,
         )
+
+
+class ArgsFiltrarCampeoes(BaseModel):
+    classe: Literal['Assassin', 'Fighter', 'Mage', 'Marksman', 'Support', 'Tank'] | None = Field(
+        default=None,
+        description=(
+            'Classe em inglês: Assassin (assassino), Fighter (lutador), Mage (mago), '
+            'Marksman (atirador), Support (suporte), Tank (tanque).'
+        ),
+    )
+    dificuldade_maxima: int | None = Field(
+        default=None, ge=1, le=10, description='Dificuldade máxima de 1 a 10. Para iniciantes, use 3.'
+    )
+
+
+class CampeaoFiltrado(BaseModel):
+    nome: str
+    classes: list[str]
+    dificuldade_de_0_a_10: int
+
+    @classmethod
+    def de_resumo(cls, campeao: CampeaoResumo) -> 'CampeaoFiltrado':
+        return cls(nome=campeao.name, classes=campeao.tags, dificuldade_de_0_a_10=campeao.info.difficulty)

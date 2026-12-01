@@ -99,3 +99,17 @@ class CampeoesService:
                 return await self.buscar_campeao_detalhado(campeao.id)
 
         raise CampeaoNaoEncontradoError(f'Campeão {nome} não encontrado')
+
+    async def filtrar_campeoes(
+        self, classe: str | None = None, dificuldade_maxima: int | None = None
+    ) -> list[CampeaoResumo]:
+        campeoes = await self.listar_campeoes_resumo()
+
+        if classe:
+            campeoes = [campeao for campeao in campeoes if classe in campeao.tags]
+        if dificuldade_maxima is not None:
+            campeoes = [campeao for campeao in campeoes if campeao.info.difficulty <= dificuldade_maxima]
+        if dificuldade_maxima is not None:
+            campeoes = [campeao for campeao in campeoes if 1 <= campeao.info.difficulty <= dificuldade_maxima]
+
+        return sorted(campeoes, key=lambda campeao: campeao.info.difficulty)
