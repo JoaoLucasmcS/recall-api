@@ -16,7 +16,9 @@ from recall_api.services.campeoes_service import CampeoesService
 PROMPT_SISTEMA = (
     'Você é o assistente do Recall, uma biblioteca de campeões do League of Legends. '
     'Responda sempre em português, de forma curta e direta. '
-    'Para qualquer informação sobre campeões, use as ferramentas; nunca responda de memória. '
+    'Sempre que a mensagem citar um campeão, chame buscar_campeao ANTES de responder, '
+    'inclusive para pedidos de dicas, conselhos ou opiniões. '
+    'Nunca responda sobre campeões de memória: use apenas o que as ferramentas retornarem. '
     'Se a ferramenta não encontrar o campeão ou não trouxer a informação, '
     'explique isso ao usuário de forma natural e educada.'
 )
@@ -32,7 +34,8 @@ FERRAMENTAS = [
             'name': 'buscar_campeao',
             'description': (
                 'Busca os dados oficiais e atualizados de um campeão do League of Legends: '
-                'história, classes, atributos, dicas, passiva e habilidades (Q, W, E, R) com recarga e custo.'
+                'história, classes, atributos, passiva, habilidades (Q, W, E, R) com recarga e custo, '
+                'e dicas de como jogar com ele e contra ele. Use sempre que a mensagem citar um campeão.'
             ),
             'parameters': ArgsBuscarCampeao.model_json_schema(),
         },
