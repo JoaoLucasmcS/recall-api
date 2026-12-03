@@ -8,7 +8,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from recall_api.core.cache import CacheCampeoes, CacheVersao
-from recall_api.core.exceptions import DataDragonIndisponivelError, LLMIndisponivelError
+from recall_api.core.exceptions import (
+    DataDragonIndisponivelError,
+    LLMIndisponivelError,
+    LLMLimiteAtingidoError,
+)
 from recall_api.core.settings import get_settings
 from recall_api.routers.assistente_router import router as assistente_router
 from recall_api.routers.campeoes_router import router as campeoes_router
@@ -54,6 +58,14 @@ async def llm_indisponivel(request: Request, erro: LLMIndisponivelError):
     return JSONResponse(
         status_code=HTTPStatus.SERVICE_UNAVAILABLE,
         content={'detail': 'LLM indisponível no momento'},
+    )
+
+
+@app.exception_handler(LLMLimiteAtingidoError)
+async def llm_limite_atingido(request: Request, erro: LLMLimiteAtingidoError):
+    return JSONResponse(
+        status_code=HTTPStatus.TOO_MANY_REQUESTS,
+        content={'detail': 'Limite de uso do assistente atingido. Tente novamente em instantes.'},
     )
 
 

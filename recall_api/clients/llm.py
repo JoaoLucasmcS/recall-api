@@ -1,8 +1,9 @@
 import logging
+from http import HTTPStatus
 
 import httpx
 
-from recall_api.core.exceptions import LLMIndisponivelError
+from recall_api.core.exceptions import LLMIndisponivelError, LLMLimiteAtingidoError
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,10 @@ class LLMClient:
         except httpx.RequestError:
             logger.exception('Falha de conexão com o LLM')
             raise LLMIndisponivelError('LLM indisponível')
+
+        if resposta.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+            logger.warning('Limite do LLM atingido: %s', resposta.text)
+            raise LLMLimiteAtingidoError('Limite de uso do assistente atingido')
 
         if not resposta.is_success:
             logger.error('LLM respondeu %s: %s', resposta.status_code, resposta.text)
