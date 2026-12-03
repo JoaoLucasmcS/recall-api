@@ -1,4 +1,5 @@
 import json
+import logging
 
 from pydantic import ValidationError
 
@@ -12,6 +13,8 @@ from recall_api.schemas.ferramentas_schemas import (
     CampeaoParaAssistente,
 )
 from recall_api.services.campeoes_service import CampeoesService
+
+logger = logging.getLogger(__name__)
 
 PROMPT_SISTEMA = (
     'Você é o assistente do Recall, uma biblioteca de campeões do League of Legends. '
@@ -61,6 +64,7 @@ class AssistenteService:
         self._campeoes = campeoes
 
     async def _executar_ferramenta(self, nome: str, argumentos: str) -> str:
+        logger.info('Ferramenta chamada: %s com %s', nome, argumentos)
         try:
             match nome:
                 case 'buscar_campeao':

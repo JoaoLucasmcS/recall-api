@@ -1,6 +1,10 @@
+import logging
+
 import httpx
 
 from recall_api.core.exceptions import LLMIndisponivelError
+
+logger = logging.getLogger(__name__)
 
 
 class LLMClient:
@@ -27,9 +31,11 @@ class LLMClient:
             )
 
         except httpx.RequestError:
+            logger.exception('Falha de conexão com o LLM')
             raise LLMIndisponivelError('LLM indisponível')
 
         if not resposta.is_success:
+            logger.error('LLM respondeu %s: %s', resposta.status_code, resposta.text)
             raise LLMIndisponivelError('LLM respondeu com erro')
 
         return resposta.json()['choices'][0]['message']

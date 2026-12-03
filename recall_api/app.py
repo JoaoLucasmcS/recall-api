@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from http import HTTPStatus
 
@@ -13,6 +14,8 @@ from recall_api.routers.assistente_router import router as assistente_router
 from recall_api.routers.campeoes_router import router as campeoes_router
 from recall_api.routers.patch_router import router as patch_router
 from recall_api.schemas.message_schemas import Message
+
+logging.basicConfig(level=logging.INFO)
 
 
 @asynccontextmanager
