@@ -21,6 +21,7 @@ from recall_api.routers.patch_router import router as patch_router
 from recall_api.schemas.message_schemas import Message
 
 logging.basicConfig(level=logging.INFO)
+logging.getLogger('httpx').setLevel(logging.WARNING)
 
 
 @asynccontextmanager

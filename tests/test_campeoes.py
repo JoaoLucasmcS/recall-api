@@ -11,6 +11,7 @@ def test_listar_campeoes_deve_retornar_resumo_com_url_da_imagem(client):
             'name': 'Ahri',
             'title': 'a Raposa de Nove Caudas',
             'tags': ['Mage', 'Assassin'],
+            'info': {'attack': 3, 'defense': 4, 'magic': 8, 'difficulty': 5},
             'imagem_url': 'https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Ahri_0.jpg',
         }
     ]

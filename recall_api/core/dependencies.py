@@ -1,7 +1,7 @@
 from http import HTTPStatus
 from typing import Annotated
 
-from fastapi import Depends, Request, HTTPException
+from fastapi import Depends, HTTPException, Request
 
 from recall_api.clients.data_dragon import DataDragonClient
 from recall_api.clients.llm import LLMClient
