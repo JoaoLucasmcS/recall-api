@@ -30,6 +30,10 @@ class Settings(BaseSettings):
 
     llm_api_key: str
 
+    limite_perguntas_por_ip_por_hora: int = 15
+
+    limite_perguntas_global_por_dia: int = 200
+
     model_config = SettingsConfigDict(
         env_file=_resolve_env_file(),
         env_file_encoding='utf-8',

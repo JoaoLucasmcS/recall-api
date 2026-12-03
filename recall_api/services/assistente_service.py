@@ -23,6 +23,8 @@ PROMPT_SISTEMA = (
     'Responda sempre em português, de forma curta e direta. '
     'Sempre que a mensagem citar um campeão, chame buscar_campeao ANTES de responder, '
     'inclusive para pedidos de dicas, conselhos ou opiniões. '
+    'Se o usuário se referir a um campeão citado antes na conversa (como "ele" ou "dela"), '
+    'use o nome desse campeão na ferramenta. '
     'Nunca responda sobre campeões de memória: use apenas o que as ferramentas retornarem. '
     'Se a ferramenta não encontrar o campeão ou não trouxer a informação, '
     'explique isso ao usuário de forma natural e educada.'

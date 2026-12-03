@@ -1,6 +1,7 @@
+from http import HTTPStatus
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, HTTPException
 
 from recall_api.clients.data_dragon import DataDragonClient
 from recall_api.clients.llm import LLMClient
@@ -55,3 +56,27 @@ def get_assistente_service(
     campeoes: Annotated[CampeoesService, Depends(get_campeoes_service)],
 ) -> AssistenteService:
     return AssistenteService(client, campeoes)
+
+
+def _ip_do_cliente(request: Request) -> str:
+    # No Render, a Cloudflare preenche estes headers com o IP real (não falsificável).
+    # Localmente eles não existem, então usamos o IP da conexão.
+    return (
+        request.headers.get('true-client-ip')
+        or request.headers.get('cf-connecting-ip')
+        or (request.client.host if request.client else 'desconhecido')
+    )
+
+
+def verificar_limite_de_perguntas(request: Request) -> None:
+    if not request.app.state.limitador_por_ip.permitir(_ip_do_cliente(request)):
+        raise HTTPException(
+            status_code=HTTPStatus.TOO_MANY_REQUESTS,
+            detail='Você atingiu o limite de perguntas por hora. Tente novamente mais tarde.',
+        )
+
+    if not request.app.state.limitador_global.permitir('global'):
+        raise HTTPException(
+            status_code=HTTPStatus.TOO_MANY_REQUESTS,
+            detail='O assistente atingiu o limite de uso de hoje. Volte amanhã!',
+        )

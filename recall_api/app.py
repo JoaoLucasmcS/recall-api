@@ -13,6 +13,7 @@ from recall_api.core.exceptions import (
     LLMIndisponivelError,
     LLMLimiteAtingidoError,
 )
+from recall_api.core.limitador import LimitadorDeUso
 from recall_api.core.settings import get_settings
 from recall_api.routers.assistente_router import router as assistente_router
 from recall_api.routers.campeoes_router import router as campeoes_router
@@ -32,6 +33,15 @@ async def lifespan(app: FastAPI):
         app.state.http_client_llm = http_client_llm
         app.state.cache_versao = CacheVersao(ttl_segundos=6 * 60 * 60)
         app.state.cache_campeoes = CacheCampeoes()
+        settings = get_settings()
+        app.state.limitador_por_ip = LimitadorDeUso(
+            limite=settings.limite_perguntas_por_ip_por_hora,
+            janela_segundos=60 * 60,
+        )
+        app.state.limitador_global = LimitadorDeUso(
+            limite=settings.limite_perguntas_global_por_dia,
+            janela_segundos=24 * 60 * 60,
+        )
         yield
 
 
