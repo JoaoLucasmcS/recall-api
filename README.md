@@ -4,6 +4,8 @@ API BFF da biblioteca de campeões do League of Legends. **[Acesse o Recall](htt
 
 Consome o Data Dragon (CDN da Riot), trata os dados e entrega no formato que o front ([recall-web](https://github.com/JoaoLucasmcS/recall-web)) precisa.
 
+Na V2, ganhou um **assistente de IA** que responde perguntas sobre os campeões usando *tool calling*: em vez de responder de memória, o modelo chama ferramentas da própria API e responde com os dados oficiais do patch atual.
+
 ## Como rodar
 
 ```bash
@@ -13,22 +15,41 @@ poetry run task run        # sobe em http://127.0.0.1:8000 (docs em /docs)
 poetry run task test       # lint + testes + cobertura
 ```
 
+O assistente funciona com qualquer provedor compatível com a API da OpenAI, configurado no `.env.dev`:
+
+- **Local, de graça e offline:** [Ollama](https://ollama.com) com `LLM_URL_BASE=http://localhost:11434/v1` e um modelo instruct, por exemplo `qwen3:4b-instruct-2507-q4_K_M`.
+- **Groq (o que roda em produção):** `LLM_URL_BASE=https://api.groq.com/openai/v1`, `LLM_MODELO=openai/gpt-oss-120b` e a sua chave em `LLM_API_KEY`.
+
 ## Endpoints
 
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `/` | Health check |
 | GET | `/patch/` | Versão atual do Data Dragon |
-| GET | `/campeoes/` | Lista resumida (id, nome, título, classes, imagem) |
+| GET | `/campeoes/` | Lista resumida (id, nome, título, classes, atributos e dificuldade, imagem) |
 | GET | `/campeoes/{campeao_id}` | Detalhe: história, atributos, dicas, passiva, habilidades, skins e splash |
+| POST | `/assistente/` | Recebe o histórico da conversa (`user`/`assistant`) e devolve a resposta do assistente |
 
-Erros: `404` para campeão inexistente; `503` quando o Data Dragon não responde.
+Erros: `404` para campeão inexistente; `422` se o histórico tiver uma role não permitida; `429` quando o limite de perguntas (por IP, do dia ou do provedor de IA) é atingido; `503` quando o Data Dragon ou o provedor de IA não respondem.
+
+## Assistente de IA
+
+O modelo não tem memória nem acesso aos dados: quem guarda a conversa é o front, que manda o histórico a cada pergunta, e quem tem os dados é a API. A cada pergunta, o `AssistenteService` envia ao modelo o prompt de sistema, as últimas 10 mensagens e a lista de ferramentas disponíveis:
+
+| Ferramenta | Quando o modelo usa | O que devolve |
+|---|---|---|
+| `buscar_campeao` | A pergunta envolve um campeão específico ("qual a recarga do E do Fizz?") | Classes, atributos, história resumida, passiva, habilidades com recarga e custo por nível, dicas com e contra |
+| `filtrar_campeoes` | A pergunta não cita um campeão ("quais magos são fáceis?") | Nome, classes e dificuldade dos campeões que passam no filtro, do mais fácil para o mais difícil |
+
+Se o modelo pede uma ferramenta, a API executa, devolve o resultado como uma mensagem `tool` e chama o modelo de novo, num loop de até 5 voltas. Assim ele consegue encadear ferramentas na mesma pergunta ("quais tanques são fáceis? me fala do primeiro"). As ferramentas reaproveitam o `CampeoesService` e o cache, então não fazem nenhuma chamada nova ao Data Dragon.
 
 ## Arquitetura
 
-![Arquitetura da V1 do Recall](docs/arquitetura.png)
+![Arquitetura da V2 do Recall](docs/arquitetura.png)
 
-## Decisões de Arquitetura (ADR) — Recall API V1
+## Decisões de Arquitetura (ADR)
+
+### V1: biblioteca de campeões
 
 ### 1. Arquitetura BFF (rota → service → client)
 - Decisão: Foi decidido construir uma API BFF.
@@ -69,6 +90,41 @@ Erros: `404` para campeão inexistente; `503` quando o Data Dragon não responde
 - Por quê: Pega sobras e erros de digitação na hora (foi assim que o antigo `VERSAO` esquecido no `.env.dev` apareceu), em vez de serem ignorados em silêncio.
 - Trade-off: Ao remover uma configuração do código é preciso lembrar de removê-la também dos `.env` locais. Só vale para o arquivo `.env`; variáveis de ambiente do sistema que não estão na classe continuam sendo ignoradas.
 - Reavaliar quando: Se o mesmo `.env` passar a ser compartilhado com outras ferramentas.
+
+### V2: assistente de IA
+
+### 7. Tool calling para dar dados reais ao modelo
+- Decisão: O assistente responde usando ferramentas (`buscar_campeao` e `filtrar_campeoes`) que o próprio modelo decide chamar, em vez de eu colocar os dados dos campeões direto no prompt.
+- Por quê: Sem dados, o modelo inventa (nos testes, ele disse que a Kai'Sa era maga). Colocar todos os campeões no prompt gastaria muitos tokens em toda pergunta, e a maior parte seria inútil. Com ferramentas, o modelo busca só o que precisa, e os dados vêm do mesmo service e do mesmo cache da biblioteca, sempre no patch atual.
+- Trade-off: Uma pergunta pode virar duas ou três chamadas ao modelo (uma por volta do loop), o que aumenta a latência e o consumo de tokens. E o modelo pode decidir não chamar a ferramenta; isso é controlado pelo prompt de sistema, mas não é garantido.
+- Reavaliar quando: Para perguntas sobre textos longos que não cabem numa ferramenta, como as notas de patch, o caminho é RAG.
+- Implementação: os argumentos e as saídas das ferramentas são schemas Pydantic (`schemas/ferramentas_schemas.py`); o "cardápio" enviado ao modelo é gerado com `model_json_schema()`, e os argumentos que o modelo manda são validados com `model_validate_json`. A saída é enxuta de propósito (`CampeaoParaAssistente`, `CampeaoFiltrado`), só com o que ajuda a responder, para não encher o contexto.
+
+### 8. Provedor de IA configurável (Ollama local, Groq em produção)
+- Decisão: O `LLMClient` fala com qualquer API compatível com a da OpenAI (`/chat/completions`), e a URL, o modelo e a chave vêm das settings. Em desenvolvimento uso o Ollama; em produção, o plano gratuito do Groq com o `openai/gpt-oss-120b`.
+- Por quê: Trocar de provedor vira só trocar variáveis de ambiente, sem mudar código. O Ollama deixa desenvolver offline e sem custo; o Groq é rápido e tem um modelo bem maior, que usa as ferramentas com muito mais consistência que o modelo de 4B que roda na minha máquina.
+- Trade-off: Dependo dos limites do plano gratuito do Groq, que valem para a organização inteira (ou seja, para todos os usuários do Recall juntos). O limite que mais pesa é o de tokens por minuto.
+- Reavaliar quando: Se o uso passar dos limites gratuitos com frequência, considerar o plano pago ou um modelo menor e mais barato.
+- Implementação: o `LLMClient` usa um `httpx.AsyncClient` próprio, com timeout de 60s (o do Data Dragon é de 10s), e traduz os erros do provedor para exceções do projeto, como no ADR 5: `LLMLimiteAtingidoError` (429) e `LLMIndisponivelError` (503). A resposta do provedor é logada em caso de erro.
+
+### 9. O front só manda mensagens `user` e `assistant`
+- Decisão: O schema de entrada aceita apenas as roles `user` e `assistant` (`StrEnum`). O prompt de sistema é montado no back, e só as últimas 10 mensagens do histórico são enviadas ao modelo.
+- Por quê: Se o front pudesse mandar uma mensagem `system` ou `tool`, qualquer um poderia reescrever as instruções do assistente ou fingir um resultado de ferramenta (prompt injection). Limitar o histórico mantém o custo de cada pergunta previsível.
+- Trade-off: Em conversas longas, o modelo "esquece" o começo. E o histórico guarda só o texto das respostas, não os resultados das ferramentas, então o modelo precisa buscar os dados de novo quando o usuário volta a um campeão.
+- Reavaliar quando: Se as conversas ficarem longas a ponto de o corte atrapalhar, resumir as mensagens antigas em vez de descartá-las.
+
+### 10. Limite de perguntas em memória: por IP e global
+- Decisão: A rota do assistente passa por uma dependency que aplica dois limites com janela deslizante: 15 perguntas por hora por IP e 200 perguntas por dia no total. Os dois valores vêm das settings.
+- Por quê: A chave do Groq é uma só para todo o site. O limite por IP impede que um usuário gaste a cota de todo mundo; o global fecha o buraco de quem troca de IP (VPN, proxies), porque o estrago máximo por dia fica conhecido. A janela é deslizante para não permitir rajadas na virada da hora. Junto com o prompt restrito ao LoL, impede que o assistente vire um chat genérico grátis.
+- Trade-off: Fica em memória, como o cache (ADR 3): o contador zera quando a API reinicia, e com várias instâncias cada uma teria o seu. Quem divide o mesmo IP (rede móvel, empresa) divide também o limite. E IPs que não voltam deixam uma entrada vazia no dicionário até o próximo reinício.
+- Reavaliar quando: Se a API tiver mais de uma instância (aí o contador vai para o Redis) ou se o abuso justificar login ou captcha.
+- Implementação: `LimitadorDeUso` (`core/limitador.py`) guarda, por chave, uma `deque` com os horários das perguntas (`time.monotonic()`). A mesma classe atende os dois limites: a chave é o IP ou `'global'`. O IP é checado antes do global, para que um IP bloqueado não continue gastando a cota do dia. Não precisa de lock porque o método não tem `await`.
+
+### 11. IP do cliente pelos headers da Cloudflare
+- Decisão: O IP usado no limite vem dos headers `True-Client-Ip` ou `Cf-Connecting-Ip`, e não do `X-Forwarded-For`. Localmente, sem esses headers, uso o IP da conexão.
+- Por quê: No Render, a API fica atrás de um proxy, então o IP da conexão é o do proxy. O proxy do Render não limpa o `X-Forwarded-For` que chega do cliente, só acrescenta o IP dele, então qualquer um poderia inventar um IP por requisição e burlar o limite. Os headers da Cloudflare, que fica na frente do Render, são preenchidos na borda e não podem ser falsificados pelo cliente.
+- Trade-off: Fico acoplado à infraestrutura do Render com a Cloudflare.
+- Reavaliar quando: Se mudar de hospedagem, rever de onde vem o IP real.
 
 ## Testes
 
