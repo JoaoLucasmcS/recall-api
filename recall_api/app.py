@@ -80,6 +80,6 @@ async def llm_limite_atingido(request: Request, erro: LLMLimiteAtingidoError):
     )
 
 
-@app.get('/', status_code=HTTPStatus.OK, response_model=Message)
+@app.api_route('/', methods=['GET', 'HEAD'], status_code=HTTPStatus.OK, response_model=Message)
 async def health_check():
     return {'message': 'Tá rodano!'}
