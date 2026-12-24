@@ -19,6 +19,7 @@ from recall_api.routers.assistente_router import router as assistente_router
 from recall_api.routers.campeoes_router import router as campeoes_router
 from recall_api.routers.patch_router import router as patch_router
 from recall_api.schemas.message_schemas import Message
+from recall_api.servidor_mcp import criar_servidor_mcp
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger('httpx').setLevel(logging.WARNING)
@@ -43,11 +44,15 @@ async def lifespan(app: FastAPI):
             limite=settings.limite_perguntas_global_por_dia,
             janela_segundos=24 * 60 * 60,
         )
-        yield
+
+        app.state.app_mcp = servidor_mcp.streamable_http_app()
+        async with servidor_mcp.session_manager.run():
+            yield
 
 
 settings = get_settings()
 app = FastAPI(lifespan=lifespan)
+servidor_mcp = criar_servidor_mcp(app)
 
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_url], allow_methods=['GET', 'POST'])
 
@@ -83,3 +88,11 @@ async def llm_limite_atingido(request: Request, erro: LLMLimiteAtingidoError):
 @app.api_route('/', methods=['GET', 'HEAD'], status_code=HTTPStatus.OK, response_model=Message)
 async def health_check():
     return {'message': 'Tá rodano!'}
+
+
+async def encaminhar_para_o_mcp(scope, receive, send):
+    await scope['app'].state.app_mcp(scope, receive, send)
+
+
+# Por último: o mount em '/' só recebe o que nenhuma rota acima atendeu.
+app.mount('/', encaminhar_para_o_mcp)
