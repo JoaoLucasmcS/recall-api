@@ -59,8 +59,11 @@ class CampeaoParaAssistente(BaseModel):
         )
 
 
+ClasseCampeao = Literal['Assassin', 'Fighter', 'Mage', 'Marksman', 'Support', 'Tank']
+
+
 class ArgsFiltrarCampeoes(BaseModel):
-    classe: Literal['Assassin', 'Fighter', 'Mage', 'Marksman', 'Support', 'Tank'] | None = Field(
+    classe: ClasseCampeao | None = Field(
         default=None,
         description=(
             'Classe em inglês: Assassin (assassino), Fighter (lutador), Mage (mago), '
