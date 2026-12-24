@@ -108,8 +108,6 @@ class CampeoesService:
         if classe:
             campeoes = [campeao for campeao in campeoes if classe in campeao.tags]
         if dificuldade_maxima is not None:
-            campeoes = [campeao for campeao in campeoes if campeao.info.difficulty <= dificuldade_maxima]
-        if dificuldade_maxima is not None:
             campeoes = [campeao for campeao in campeoes if 1 <= campeao.info.difficulty <= dificuldade_maxima]
 
         return sorted(campeoes, key=lambda campeao: campeao.info.difficulty)
