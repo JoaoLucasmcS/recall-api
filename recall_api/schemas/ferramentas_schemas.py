@@ -1,17 +1,13 @@
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from recall_api.schemas.campeoes_schemas import CampeaoDetalhe, CampeaoResumo
 
 
 def _limpar_html(texto: str) -> str:
     return re.sub(r'<[^>]+>', '', texto.replace('<br>', ' ')).strip()
-
-
-class ArgsBuscarCampeao(BaseModel):
-    nome: str = Field(description="Nome do campeão, por exemplo: Ahri, Lee Sin, Kai'Sa")
 
 
 class HabilidadeParaAssistente(BaseModel):
@@ -60,19 +56,6 @@ class CampeaoParaAssistente(BaseModel):
 
 
 ClasseCampeao = Literal['Assassin', 'Fighter', 'Mage', 'Marksman', 'Support', 'Tank']
-
-
-class ArgsFiltrarCampeoes(BaseModel):
-    classe: ClasseCampeao | None = Field(
-        default=None,
-        description=(
-            'Classe em inglês: Assassin (assassino), Fighter (lutador), Mage (mago), '
-            'Marksman (atirador), Support (suporte), Tank (tanque).'
-        ),
-    )
-    dificuldade_maxima: int | None = Field(
-        default=None, ge=1, le=10, description='Dificuldade máxima de 1 a 10. Para iniciantes, use 3.'
-    )
 
 
 class CampeaoFiltrado(BaseModel):

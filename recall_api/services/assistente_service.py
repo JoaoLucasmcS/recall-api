@@ -1,18 +1,10 @@
 import json
 import logging
 
-from pydantic import ValidationError
+from mcp import Client
 
 from recall_api.clients.llm import LLMClient
-from recall_api.core.exceptions import CampeaoNaoEncontradoError
 from recall_api.schemas.assistente_schemas import Mensagem
-from recall_api.schemas.ferramentas_schemas import (
-    ArgsBuscarCampeao,
-    ArgsFiltrarCampeoes,
-    CampeaoFiltrado,
-    CampeaoParaAssistente,
-)
-from recall_api.services.campeoes_service import CampeoesService
 
 logger = logging.getLogger(__name__)
 
@@ -34,69 +26,42 @@ MAX_MENSAGENS = 10
 
 MAX_VOLTAS = 5
 
-FERRAMENTAS = [
-    {
-        'type': 'function',
-        'function': {
-            'name': 'buscar_campeao',
-            'description': (
-                'Busca os dados oficiais e atualizados de um campeão do League of Legends: '
-                'história, classes, atributos, passiva, habilidades (Q, W, E, R) com recarga e custo, '
-                'e dicas de como jogar com ele e contra ele. Use sempre que a mensagem citar um campeão.'
-            ),
-            'parameters': ArgsBuscarCampeao.model_json_schema(),
-        },
-    },
-    {
-        'type': 'function',
-        'function': {
-            'name': 'filtrar_campeoes',
-            'description': (
-                'Lista campeões do League of Legends filtrando por classe e/ou dificuldade máxima, '
-                'do mais fácil para o mais difícil. Use quando o usuário não citar um campeão '
-                'específico, como em "quais magos são fáceis?".'
-            ),
-            'parameters': ArgsFiltrarCampeoes.model_json_schema(),
-        },
-    },
-]
-
 
 class AssistenteService:
-    def __init__(self, llm_client: LLMClient, campeoes: CampeoesService):
+    def __init__(self, llm_client: LLMClient, cliente_mcp: Client):
         self._llm = llm_client
-        self._campeoes = campeoes
+        self._mcp = cliente_mcp
+
+    async def _listar_ferramentas(self) -> list[dict]:
+        # tools/list: o servidor MCP informa o cardápio, e convertemos para o formato da OpenAI
+        resultado = await self._mcp.list_tools()
+
+        return [
+            {
+                'type': 'function',
+                'function': {
+                    'name': ferramenta.name,
+                    'description': ferramenta.description or '',
+                    'parameters': ferramenta.input_schema,
+                },
+            }
+            for ferramenta in resultado.tools
+        ]
 
     async def _executar_ferramenta(self, nome: str, argumentos: str) -> str:
         logger.info('Ferramenta chamada: %s com %s', nome, argumentos)
         try:
-            match nome:
-                case 'buscar_campeao':
-                    return await self._buscar_campeao(ArgsBuscarCampeao.model_validate_json(argumentos))
-                case 'filtrar_campeoes':
-                    return await self._filtrar_campeoes(ArgsFiltrarCampeoes.model_validate_json(argumentos))
-                case _:
-                    return '{"erro": "ferramenta inexistente"}'
-        except ValidationError:
+            args = json.loads(argumentos or '{}')
+        except json.JSONDecodeError:
             return '{"erro": "argumentos inválidos"}'
 
-    async def _buscar_campeao(self, args: ArgsBuscarCampeao) -> str:
-        try:
-            campeao = await self._campeoes.buscar_por_nome(args.nome)
-        except CampeaoNaoEncontradoError:
-            return '{"erro": "campeão não encontrado no Recall"}'
+        # tools/call: o servidor MCP executa a ferramenta e devolve o resultado
+        resultado = await self._mcp.call_tool(nome, args)
 
-        return CampeaoParaAssistente.de_campeao(campeao).model_dump_json()
+        if resultado.is_error:
+            return json.dumps({'erro': resultado.content[0].text}, ensure_ascii=False)
 
-    async def _filtrar_campeoes(self, args: ArgsFiltrarCampeoes) -> str:
-        campeoes = await self._campeoes.filtrar_campeoes(args.classe, args.dificuldade_maxima)
-        if not campeoes:
-            return '{"erro": "nenhum campeão encontrado com esses filtros"}'
-
-        return json.dumps(
-            [CampeaoFiltrado.de_resumo(campeao).model_dump() for campeao in campeoes],
-            ensure_ascii=False,
-        )
+        return json.dumps(resultado.structured_content, ensure_ascii=False)
 
     async def responder(self, mensagens: list[Mensagem]) -> str:
 
@@ -110,8 +75,10 @@ class AssistenteService:
             *historico,
         ]
 
+        ferramentas = await self._listar_ferramentas()
+
         for _ in range(MAX_VOLTAS):
-            mensagem = await self._llm.conversar(conversa, FERRAMENTAS)
+            mensagem = await self._llm.conversar(conversa, ferramentas)
 
             chamadas = mensagem.get('tool_calls')
 

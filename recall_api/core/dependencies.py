@@ -52,10 +52,10 @@ async def get_llm_client(request: Request) -> LLMClient:
 
 
 def get_assistente_service(
+    request: Request,
     client: Annotated[LLMClient, Depends(get_llm_client)],
-    campeoes: Annotated[CampeoesService, Depends(get_campeoes_service)],
 ) -> AssistenteService:
-    return AssistenteService(client, campeoes)
+    return AssistenteService(client, request.app.state.cliente_mcp)
 
 
 def _ip_do_cliente(request: Request) -> str:

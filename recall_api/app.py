@@ -6,6 +6,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from mcp import Client
 
 from recall_api.core.cache import CacheCampeoes, CacheVersao
 from recall_api.core.exceptions import (
@@ -46,7 +47,12 @@ async def lifespan(app: FastAPI):
         )
 
         app.state.app_mcp = servidor_mcp.streamable_http_app()
-        async with servidor_mcp.session_manager.run():
+        async with (
+            servidor_mcp.session_manager.run(),
+            # O assistente do site é cliente do próprio servidor MCP, conversando em memória (sem HTTP)
+            Client(servidor_mcp) as cliente_mcp,
+        ):
+            app.state.cliente_mcp = cliente_mcp
             yield
 
 
