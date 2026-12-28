@@ -58,7 +58,7 @@ def get_assistente_service(
     return AssistenteService(client, request.app.state.cliente_mcp)
 
 
-def _ip_do_cliente(request: Request) -> str:
+def ip_do_cliente(request: Request) -> str:
     # No Render, a Cloudflare preenche estes headers com o IP real (não falsificável).
     # Localmente eles não existem, então usamos o IP da conexão.
     return (
@@ -69,7 +69,7 @@ def _ip_do_cliente(request: Request) -> str:
 
 
 def verificar_limite_de_perguntas(request: Request) -> None:
-    if not request.app.state.limitador_por_ip.permitir(_ip_do_cliente(request)):
+    if not request.app.state.limitador_por_ip.permitir(ip_do_cliente(request)):
         raise HTTPException(
             status_code=HTTPStatus.TOO_MANY_REQUESTS,
             detail='Você atingiu o limite de perguntas por hora. Tente novamente mais tarde.',

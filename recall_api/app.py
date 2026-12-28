@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from mcp import Client
 
 from recall_api.core.cache import CacheCampeoes, CacheVersao
+from recall_api.core.dependencies import ip_do_cliente
 from recall_api.core.exceptions import (
     DataDragonIndisponivelError,
     LLMIndisponivelError,
@@ -20,7 +21,7 @@ from recall_api.routers.assistente_router import router as assistente_router
 from recall_api.routers.campeoes_router import router as campeoes_router
 from recall_api.routers.patch_router import router as patch_router
 from recall_api.schemas.message_schemas import Message
-from recall_api.servidor_mcp import criar_servidor_mcp
+from recall_api.servidor_mcp import criar_servidor_mcp, seguranca_do_transporte
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger('httpx').setLevel(logging.WARNING)
@@ -45,8 +46,14 @@ async def lifespan(app: FastAPI):
             limite=settings.limite_perguntas_global_por_dia,
             janela_segundos=24 * 60 * 60,
         )
+        app.state.limitador_mcp = LimitadorDeUso(
+            limite=settings.limite_chamadas_mcp_por_ip_por_hora,
+            janela_segundos=60 * 60,
+        )
 
-        app.state.app_mcp = servidor_mcp.streamable_http_app()
+        app.state.app_mcp = servidor_mcp.streamable_http_app(
+            transport_security=seguranca_do_transporte(settings.mcp_hosts_permitidos),
+        )
         async with (
             servidor_mcp.session_manager.run(),
             # O assistente do site é cliente do próprio servidor MCP, conversando em memória (sem HTTP)
@@ -97,6 +104,17 @@ async def health_check():
 
 
 async def encaminhar_para_o_mcp(scope, receive, send):
+    # Cada mensagem do protocolo (initialize, tools/list, tools/call...) é um POST
+    if scope['type'] == 'http' and scope['method'] == 'POST':
+        request = Request(scope)
+        if not request.app.state.limitador_mcp.permitir(ip_do_cliente(request)):
+            resposta = JSONResponse(
+                status_code=HTTPStatus.TOO_MANY_REQUESTS,
+                content={'detail': 'Limite de chamadas ao MCP atingido. Tente novamente mais tarde.'},
+            )
+            await resposta(scope, receive, send)
+            return
+
     await scope['app'].state.app_mcp(scope, receive, send)
 
 

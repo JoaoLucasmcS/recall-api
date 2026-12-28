@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import FastAPI
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 
 from recall_api.clients.data_dragon import DataDragonClient
@@ -16,6 +17,13 @@ INSTRUCOES = (
     'do patch atual (Data Dragon). Use as ferramentas para responder sobre campeões em vez de '
     'responder de memória. Não há dados de builds, runas nem taxa de vitória.'
 )
+
+ORIGENS_LOCAIS = ['http://127.0.0.1:*', 'http://localhost:*', 'http://[::1]:*']
+
+
+def seguranca_do_transporte(hosts_permitidos: list[str]) -> TransportSecuritySettings:
+    # Proteção contra DNS rebinding: só atende requisições endereçadas aos nossos próprios hosts
+    return TransportSecuritySettings(allowed_hosts=hosts_permitidos, allowed_origins=ORIGENS_LOCAIS)
 
 
 def criar_servidor_mcp(app: FastAPI) -> MCPServer:

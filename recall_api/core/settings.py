@@ -34,6 +34,11 @@ class Settings(BaseSettings):
 
     limite_perguntas_global_por_dia: int = 200
 
+    limite_chamadas_mcp_por_ip_por_hora: int = 120
+
+    # Hosts que o servidor MCP aceita no header Host. Em produção: '["recall-api-nmw2.onrender.com"]'
+    mcp_hosts_permitidos: list[str] = ['127.0.0.1:*', 'localhost:*', '[::1]:*']
+
     model_config = SettingsConfigDict(
         env_file=_resolve_env_file(),
         env_file_encoding='utf-8',

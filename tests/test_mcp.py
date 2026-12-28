@@ -1,8 +1,10 @@
 import asyncio
+from http import HTTPStatus
 
 from mcp import Client
 
-from recall_api.app import servidor_mcp
+from recall_api.app import app, servidor_mcp
+from recall_api.core.limitador import LimitadorDeUso
 
 
 def chamar_ferramenta(nome: str, argumentos: dict):
@@ -61,3 +63,46 @@ def test_buscar_campeao_com_data_dragon_fora_do_ar_deve_retornar_erro(client, da
 
     assert resultado.is_error
     assert 'indisponível' in resultado.content[0].text
+
+
+INITIALIZE = {
+    'jsonrpc': '2.0',
+    'id': 1,
+    'method': 'initialize',
+    'params': {
+        'protocolVersion': '2025-06-18',
+        'capabilities': {},
+        'clientInfo': {'name': 'teste', 'version': '1.0'},
+    },
+}
+
+
+def post_mcp(client, host: str):
+    return client.post(
+        '/mcp',
+        json=INITIALIZE,
+        headers={'host': host, 'accept': 'application/json, text/event-stream'},
+    )
+
+
+def test_mcp_deve_aceitar_host_permitido(client):
+    response = post_mcp(client, 'localhost:8000')
+
+    assert response.status_code == HTTPStatus.OK
+
+
+def test_mcp_deve_recusar_host_desconhecido(client):
+    # protege contra DNS rebinding: um site malicioso apontando o próprio domínio para a API
+    response = post_mcp(client, 'site-malicioso.com')
+
+    assert response.status_code == HTTPStatus.MISDIRECTED_REQUEST
+
+
+def test_mcp_deve_limitar_chamadas_por_ip(client):
+    app.state.limitador_mcp = LimitadorDeUso(limite=1, janela_segundos=60)
+
+    primeira = post_mcp(client, 'localhost:8000')
+    segunda = post_mcp(client, 'localhost:8000')
+
+    assert primeira.status_code == HTTPStatus.OK
+    assert segunda.status_code == HTTPStatus.TOO_MANY_REQUESTS
