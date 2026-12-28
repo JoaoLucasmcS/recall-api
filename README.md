@@ -6,6 +6,8 @@ Consome o Data Dragon (CDN da Riot), trata os dados e entrega no formato que o f
 
 Na V2, ganhou um **assistente de IA** que responde perguntas sobre os campeões usando *tool calling*: em vez de responder de memória, o modelo chama ferramentas da própria API e responde com os dados oficiais do patch atual.
 
+As mesmas ferramentas também ficam abertas para qualquer IA num **servidor MCP público**: cole `https://recall-api-nmw2.onrender.com/mcp` como conector no Claude (ou em outro cliente MCP) e pergunte sobre os campeões com os dados do Recall. O assistente do site usa esse mesmo servidor.
+
 ## Como rodar
 
 ```bash
@@ -29,8 +31,9 @@ O assistente funciona com qualquer provedor compatível com a API da OpenAI, con
 | GET | `/campeoes/` | Lista resumida (id, nome, título, classes, atributos e dificuldade, imagem) |
 | GET | `/campeoes/{campeao_id}` | Detalhe: história, atributos, dicas, passiva, habilidades, skins e splash |
 | POST | `/assistente/` | Recebe o histórico da conversa (`user`/`assistant`) e devolve a resposta do assistente |
+| POST | `/mcp` | Servidor MCP (Streamable HTTP) com as ferramentas `buscar_campeao` e `filtrar_campeoes` |
 
-Erros: `404` para campeão inexistente; `422` se o histórico tiver uma role não permitida; `429` quando o limite de perguntas (por IP, do dia ou do provedor de IA) é atingido; `503` quando o Data Dragon ou o provedor de IA não respondem.
+Erros: `404` para campeão inexistente; `422` se o histórico tiver uma role não permitida; `429` quando o limite de perguntas (por IP, do dia ou do provedor de IA) ou de chamadas ao MCP é atingido; `503` quando o Data Dragon ou o provedor de IA não respondem. No `/mcp`, `421` para um host que não é o da API e `403` para uma origem de navegador não permitida.
 
 ## Assistente de IA
 
@@ -41,7 +44,19 @@ O modelo não tem memória nem acesso aos dados: quem guarda a conversa é o fro
 | `buscar_campeao` | A pergunta envolve um campeão específico ("qual a recarga do E do Fizz?") | Classes, atributos, história resumida, passiva, habilidades com recarga e custo por nível, dicas com e contra |
 | `filtrar_campeoes` | A pergunta não cita um campeão ("quais magos são fáceis?") | Nome, classes e dificuldade dos campeões que passam no filtro, do mais fácil para o mais difícil |
 
-Se o modelo pede uma ferramenta, a API executa, devolve o resultado como uma mensagem `tool` e chama o modelo de novo, num loop de até 5 voltas. Assim ele consegue encadear ferramentas na mesma pergunta ("quais tanques são fáceis? me fala do primeiro"). As ferramentas reaproveitam o `CampeoesService` e o cache, então não fazem nenhuma chamada nova ao Data Dragon.
+Se o modelo pede uma ferramenta, a API executa, devolve o resultado como uma mensagem `tool` e chama o modelo de novo, num loop de até 5 voltas. Assim ele consegue encadear ferramentas na mesma pergunta ("quais tanques são fáceis? me fala do primeiro").
+
+As ferramentas não ficam no assistente: ele é **cliente do servidor MCP** da própria API. A cada pergunta, pede o cardápio (`tools/list`), converte para o formato da OpenAI e, quando o modelo escolhe uma ferramenta, pede a execução (`tools/call`). As ferramentas reaproveitam o `CampeoesService` e o cache, então não fazem nenhuma chamada nova ao Data Dragon.
+
+## Servidor MCP
+
+O [Model Context Protocol](https://modelcontextprotocol.io) é um padrão para expor ferramentas a qualquer IA compatível (Claude, Cursor, VS Code e outras). O servidor do Recall roda dentro da própria API, em `/mcp`, e oferece as mesmas duas ferramentas do assistente. Quem conecta usa o próprio modelo: a inferência é de quem pergunta, e o Recall só entrega os dados.
+
+**Para usar no Claude:** em [claude.ai/plugins](https://claude.ai/plugins), **Add** → **Add custom connector**, com a URL `https://recall-api-nmw2.onrender.com/mcp`. Depois, é só perguntar sobre os campeões numa conversa.
+
+**Para inspecionar:** `npx @modelcontextprotocol/inspector`, com o transporte **Streamable HTTP** e a mesma URL (ou `http://localhost:8000/mcp` localmente). O Inspector mostra o cardápio gerado e deixa chamar cada ferramenta.
+
+O cardápio sai das próprias funções em `servidor_mcp.py`: o nome vira o nome da ferramenta, a docstring vira a descrição, e os type hints com `Annotated[..., Field(...)]` viram o JSON Schema dos argumentos. O retorno é um modelo Pydantic, que vira o schema da saída (`structured_content`). Erros do domínio viram `ToolError`, cuja mensagem chega ao modelo.
 
 ## Arquitetura
 
@@ -98,7 +113,7 @@ Se o modelo pede uma ferramenta, a API executa, devolve o resultado como uma men
 - Por quê: Sem dados, o modelo inventa (nos testes, ele disse que a Kai'Sa era maga). Colocar todos os campeões no prompt gastaria muitos tokens em toda pergunta, e a maior parte seria inútil. Com ferramentas, o modelo busca só o que precisa, e os dados vêm do mesmo service e do mesmo cache da biblioteca, sempre no patch atual.
 - Trade-off: Uma pergunta pode virar duas ou três chamadas ao modelo (uma por volta do loop), o que aumenta a latência e o consumo de tokens. E o modelo pode decidir não chamar a ferramenta; isso é controlado pelo prompt de sistema, mas não é garantido.
 - Reavaliar quando: Para perguntas sobre textos longos que não cabem numa ferramenta, como as notas de patch, o caminho é RAG.
-- Implementação: os argumentos e as saídas das ferramentas são schemas Pydantic (`schemas/ferramentas_schemas.py`); o "cardápio" enviado ao modelo é gerado com `model_json_schema()`, e os argumentos que o modelo manda são validados com `model_validate_json`. A saída é enxuta de propósito (`CampeaoParaAssistente`, `CampeaoFiltrado`), só com o que ajuda a responder, para não encher o contexto.
+- Implementação: a saída das ferramentas é enxuta de propósito (`CampeaoParaAssistente`, `CampeaoFiltrado`, em `schemas/ferramentas_schemas.py`), só com o que ajuda a responder, para não encher o contexto. Na primeira versão, o cardápio era montado à mão com `model_json_schema()` e os argumentos validados com `model_validate_json`; desde o ADR 13, quem define, valida e executa as ferramentas é o servidor MCP.
 
 ### 8. Provedor de IA configurável (Ollama local, Groq em produção)
 - Decisão: O `LLMClient` fala com qualquer API compatível com a da OpenAI (`/chat/completions`), e a URL, o modelo e a chave vêm das settings. Em desenvolvimento uso o Ollama; em produção, o plano gratuito do Groq com o `openai/gpt-oss-120b`.
@@ -126,9 +141,33 @@ Se o modelo pede uma ferramenta, a API executa, devolve o resultado como uma men
 - Trade-off: Fico acoplado à infraestrutura do Render com a Cloudflare.
 - Reavaliar quando: Se mudar de hospedagem, rever de onde vem o IP real.
 
+### V2: servidor MCP
+
+### 12. Servidor MCP público, montado dentro da própria API
+- Decisão: As ferramentas viram um servidor MCP (SDK oficial, `MCPServer`), montado em `/mcp` na mesma instância da API, com transporte Streamable HTTP, aberto para qualquer cliente.
+- Por quê: Distribuição sem custo de IA: quem conecta o Recall no Claude ou no Cursor usa o próprio modelo, então o site pode ter muito mais usuários sem gastar a cota do Groq. Na mesma instância, o MCP e o site dividem o cache (um campeão buscado no Claude já fica pronto para a biblioteca), e não preciso de um segundo serviço no plano gratuito do Render, que tem 750 horas por mês.
+- Trade-off: Mais uma porta aberta na mesma API: um abuso no `/mcp` pesa no processo que atende o site (o que o ADR 14 limita). E o MCP herda o cold start do Render.
+- Reavaliar quando: Se o uso do MCP crescer a ponto de disputar recursos com o site, separar em outro serviço.
+- Implementação: `criar_servidor_mcp(app)` é uma fábrica: as ferramentas são definidas dentro dela e leem `app.state` pela closure, sem lifespan próprio. O lifespan do FastAPI cria a app MCP (`streamable_http_app()`) e liga o gerenciador de sessões (`session_manager.run()`), porque o lifespan de uma sub-aplicação montada não roda. A app é recriada a cada vez que a API liga, já que o gerenciador só pode rodar uma vez, e os testes ligam a API a cada teste. Por isso o mount em `/`, o último, aponta para `encaminhar_para_o_mcp`, que repassa a requisição ASGI para a app da vez em `app.state.app_mcp`.
+
+### 13. O assistente do site é cliente do próprio servidor MCP
+- Decisão: O `AssistenteService` deixou de ter as ferramentas. Ele abre um `Client` do SDK em memória com o servidor MCP (uma vez, no lifespan), pede o cardápio (`tools/list`), converte para o formato da OpenAI e executa com `tools/call`. O loop de tool calling com o Groq continua o mesmo.
+- Por quê: Uma fonte única de ferramentas: uma ferramenta nova, como a busca nas notas de patch, aparece ao mesmo tempo no chat do site e no Claude de quem conectar. O assistente não conhece mais o `CampeoesService`, só o LLM e o MCP, e trocar o provedor de IA não mexe nas ferramentas. Em memória, e não pelo `/mcp`, porque o assistente está no mesmo processo: sair pela rede só acrescentaria latência e gastaria o limite do ADR 14.
+- Trade-off: Uma camada a mais em cada chamada de ferramenta e uma conversão de formato (MCP → OpenAI). Para depurar, é preciso olhar o protocolo (MCP Inspector) além do LLM.
+- Reavaliar quando: Se a latência do protocolo pesar na resposta do chat.
+- Implementação: A conversão é direta porque os dois formatos usam JSON Schema: `name`, `description` e `input_schema` viram `function.name`, `function.description` e `function.parameters`. O resultado volta ao modelo como `structured_content` (o `content` de uma lista vem quebrado em um bloco por item); quando `is_error`, vai como `{"erro": ...}`. Validação de argumentos e ferramenta inexistente agora são tratadas pelo servidor; só um JSON malformado é tratado no assistente.
+
+### 14. Proteções do `/mcp`: hosts permitidos e limite por IP
+- Decisão: O servidor só atende requisições com o header `Host` da API (`mcp_hosts_permitidos`, nas settings) e só aceita `Origin` de localhost. Cada IP pode fazer 120 chamadas por hora ao `/mcp`.
+- Por quê: Conferir o `Host` evita DNS rebinding (um site malicioso apontando o próprio domínio para a API); o SDK já faz isso, mas por padrão só libera localhost, então em produção tudo voltaria 421. O `Origin` só vem de navegador; clientes como o Claude chamam de servidor para servidor, sem ele, e o localhost fica liberado para o MCP Inspector. O limite é maior que o do assistente (15/h) porque não há custo de IA aqui, só chamadas ao Data Dragon, quase sempre resolvidas pelo cache. Cada mensagem do protocolo é um POST: abrir a sessão custa algumas (`initialize`, `tools/list`), e cada ferramenta usada é mais uma.
+- Por quê: Conferir o `Host` evita DNS rebinding (um site malicioso apontando o próprio domínio para a API); o SDK já faz isso, mas por padrão só libera localhost, então em produção tudo voltaria 421. O `Origin` só vem de navegador; clientes como o Claude chamam de servidor para servidor, sem ele, e o localhost fica liberado para o MCP Inspector. O limite é maior que o do assistente (15/h) porque não há custo de IA aqui, só chamadas ao Data Dragon, quase sempre resolvidas pelo cache. Cada mensagem do protocolo é um POST: abrir a sessão custa algumas (`initialize`, `tools/list`), e cada ferramenta usada é mais uma.
+
 ## Testes
 
 Os testes (`tests/`) usam um Data Dragon falso (`httpx.MockTransport`, em `conftest.py`) que responde como a CDN real e registra cada URL pedida. Assim dá para testar os endpoints, os erros 404/503 e o comportamento dos caches (quantas vezes cada arquivo foi baixado) sem depender da rede.
+
+- **Servidor MCP** (`test_mcp.py`): as ferramentas são chamadas pelo `Client` do SDK em memória, que fala o protocolo inteiro sem HTTP. As proteções (host, limite por IP) são testadas pelo HTTP, porque vivem no transporte.
+- **Assistente** (`test_assistente.py`): um LLM falso, com respostas roteirizadas, entra no lugar do `LLMClient` pelo `dependency_overrides`. O resto (cliente MCP, servidor e Data Dragon falso) roda de verdade, então dá para testar o loop de ferramentas sem chamar um modelo.
 
 ---
 
